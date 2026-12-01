@@ -1,42 +1,34 @@
 # Short Linker
 
-Self-hosted URL shortener. Node 22.5+. Data lives in libSQL: a local file when run locally, Turso when hosted.
+URL shortener built for Lovable: React + Vite frontend, Supabase (Postgres + auth) backend.
 
 - Create short links with a custom slug or an auto-generated one
-- Change a slug (or destination) any time, click history is kept
-- Every redirect is logged: time, referrer, user agent
-- See total clicks per slug, clicks per day, and recent clicks
-- Dashboard at `/`
+- Change a slug or destination any time, click history is kept
+- Every visit to a short link is logged (time, referrer, user agent)
+- Total clicks per slug, clicks per day, recent clicks
+- Sign-in protected dashboard at `/admin`; short links (`/<slug>`) are public
+
+## Host it on Lovable
+
+1. In Lovable, create a project and connect it to this GitHub repo (or import the repo from the GitHub connector).
+2. Enable Lovable Cloud, or connect your own Supabase project. This sets `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for you.
+3. Apply the database schema in `supabase/migrations/20261201000000_init.sql` (ask Lovable to "run the migration in supabase/migrations", or paste it into the Supabase SQL editor).
+4. Publish. Open `/login`, create your account, then use `/admin`.
+5. For your own domain, add it under the Lovable project's domain settings.
+
+Notes:
+- Redirects happen in the browser (the page looks up the slug, logs the click, then forwards). Crawlers that do not run JavaScript are not counted, which keeps numbers closer to real people.
+- Each signed-in user only sees their own links. If you want only you to sign up, turn off sign-ups in Supabase Auth settings after creating your account.
+- Slugs: 1-64 characters, letters, numbers, `-` and `_`. `admin`, `login` and `api` are reserved.
 
 ## Run locally
 
 ```powershell
 npm install
-npm start
+# create .env.local with VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY
+npm run dev
 ```
 
-Environment variables: `PORT` (3000), `BASE_URL` (optional, else taken from the request), `DB_FILE` (links.db), `TURSO_URL` and `TURSO_TOKEN` (hosted database), `ADMIN_KEY` (if set, the API and dashboard calls need header `x-admin-key`).
+## legacy-node/
 
-Set `ADMIN_KEY` before exposing this to the internet. Redirects (`/<slug>`) are always public.
-
-## Deploy on Vercel
-
-Vercel has no persistent disk, so use a free Turso database:
-
-1. Create a database, then get its URL and an auth token (`turso db show <name> --url`, `turso db tokens create <name>`)
-2. In the Vercel project settings add env vars `TURSO_URL`, `TURSO_TOKEN` and `ADMIN_KEY`
-3. Redeploy. Tables are created automatically on the first request.
-
-## API
-
-| Method | Path | Purpose |
-|---|---|---|
-| POST | `/api/links` | `{ "url": "...", "slug": "optional" }` create |
-| GET | `/api/links` | list all links with click counts |
-| GET | `/api/links/:slug` | one link |
-| PATCH | `/api/links/:slug` | `{ "slug": "new-slug", "url": "new-url" }` edit |
-| GET | `/api/links/:slug/clicks` | total, per-day, recent clicks |
-| DELETE | `/api/links/:slug` | delete link and its clicks |
-| GET | `/:slug` | 302 redirect and record a click |
-
-Slugs: 1-64 characters, letters, numbers, `-` and `_`.
+The earlier standalone Node server (SQLite or Turso). Not used by Lovable.
