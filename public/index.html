@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Short Linker</title>
+<style>
+  :root { --orange:#FF6623; --text:#333333; --line:#e6e6e6; --bg:#ffffff; --muted:#777; }
+  * { box-sizing: border-box; }
+  body { font-family: Arial, "Helvetica Neue", sans-serif; color: var(--text); background: var(--bg); margin: 0; }
+  header { border-bottom: 3px solid var(--orange); padding: 16px 24px; font-weight: bold; font-size: 20px; color: var(--orange); }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+  form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  input { padding: 10px; border: 1px solid #ccc; border-radius: 6px; font: inherit; }
+  input[name=url] { flex: 3 1 260px; } input[name=slug] { flex: 1 1 140px; }
+  button { background: var(--orange); color: #fff; border: 0; border-radius: 6px; padding: 10px 16px; font: inherit; cursor: pointer; }
+  button.ghost { background: #fff; color: var(--orange); border: 1px solid var(--orange); padding: 5px 10px; }
+  #msg { min-height: 22px; font-size: 14px; color: #b00020; margin-bottom: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: bold; }
+  td.url { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clicks { font-weight: bold; color: var(--orange); }
+  .keybar { font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+  #detail { margin-top: 24px; background: #fafafa; border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: none; }
+  #detail h3 { margin-top: 0; }
+</style>
+</head>
+<body>
+<header>Short Linker</header>
+<main>
+  <div class="keybar">Admin key (only if the server has ADMIN_KEY set): <input id="key" type="password" placeholder="optional" size="18"></div>
+  <form id="create">
+    <input name="url" placeholder="https://long-url.example.com/page" required>
+    <input name="slug" placeholder="custom-slug (optional)">
+    <button>Shorten</button>
+  </form>
+  <div id="msg"></div>
+  <table>
+    <thead><tr><th>Short link</th><th>Destination</th><th>Clicks</th><th>Last click</th><th></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div id="detail"></div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const msg = (t) => ($('#msg').textContent = t || '');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+$('#key').value = localStorage.getItem('adminKey') || '';
+$('#key').addEventListener('change', () => { localStorage.setItem('adminKey', $('#key').value); load(); });
+
+async function call(method, url, body) {
+  const r = await fetch(url, {
+    method,
+    headers: { 'content-type': 'application/json', 'x-admin-key': $('#key').value },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+async function load() {
+  try {
+    const links = await call('GET', '/api/links');
+    msg();
+    $('#rows').innerHTML = links.map((l) => `
+      <tr>
+        <td><a href="${esc(l.short_url)}" target="_blank">${esc(l.short_url)}</a></td>
+        <td class="url" title="${esc(l.url)}">${esc(l.url)}</td>
+        <td class="clicks">${l.clicks}</td>
+        <td>${esc(l.last_clicked_at || 'never')}</td>
+        <td>
+          <button class="ghost" data-a="stats" data-s="${esc(l.slug)}">Stats</button>
+          <button class="ghost" data-a="rename" data-s="${esc(l.slug)}">Edit slug</button>
+          <button class="ghost" data-a="del" data-s="${esc(l.slug)}">Delete</button>
+        </td>
+      </tr>`).join('') || '<tr><td colspan="5">No links yet.</td></tr>';
+  } catch (e) { msg(e.message); }
+}
+
+$('#create').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  try {
+    await call('POST', '/api/links', { url: f.get('url'), slug: f.get('slug') || undefined });
+    e.target.reset(); load();
+  } catch (err) { msg(err.message); }
+});
+
+$('#rows').addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const slug = b.dataset.s;
+  try {
+    if (b.dataset.a === 'rename') {
+      const n = prompt('New slug for "' + slug + '":', slug);
+      if (n && n !== slug) { await call('PATCH', '/api/links/' + encodeURIComponent(slug), { slug: n }); load(); }
+    } else if (b.dataset.a === 'del') {
+      if (confirm('Delete "' + slug + '" and its click history?')) { await call('DELETE', '/api/links/' + encodeURIComponent(slug)); load(); }
+    } else {
+      const d = await call('GET', '/api/links/' + encodeURIComponent(slug) + '/clicks');
+      $('#detail').style.display = 'block';
+      $('#detail').innerHTML = `<h3>${esc(d.slug)}: ${d.total_clicks} clicks</h3>
+        <b>Per day</b><br>${d.per_day.map((x) => esc(x.day) + ': ' + x.clicks).join('<br>') || 'No clicks yet'}
+        <br><br><b>Recent clicks</b><br>${d.recent.slice(0, 20).map((x) => esc(x.clicked_at) + ' | ' + esc(x.referrer || 'direct')).join('<br>') || 'None'}`;
+    }
+  } catch (err) { msg(err.message); }
+});
+load();
+</script>
+</body>
+</html>
