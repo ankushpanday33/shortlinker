@@ -1,6 +1,6 @@
 # Short Linker
 
-Self-hosted URL shortener. No dependencies, needs Node 22.5 or newer (uses built-in SQLite).
+Self-hosted URL shortener. Node 22.5+. Data lives in libSQL: a local file when run locally, Turso when hosted.
 
 - Create short links with a custom slug or an auto-generated one
 - Change a slug (or destination) any time, click history is kept
@@ -8,15 +8,24 @@ Self-hosted URL shortener. No dependencies, needs Node 22.5 or newer (uses built
 - See total clicks per slug, clicks per day, and recent clicks
 - Dashboard at `/`
 
-## Run
+## Run locally
 
 ```powershell
+npm install
 npm start
 ```
 
-Options (environment variables): `PORT` (3000), `BASE_URL` (used in returned short URLs), `DB_FILE` (links.db), `ADMIN_KEY` (if set, the API and dashboard calls need header `x-admin-key`).
+Environment variables: `PORT` (3000), `BASE_URL` (optional, else taken from the request), `DB_FILE` (links.db), `TURSO_URL` and `TURSO_TOKEN` (hosted database), `ADMIN_KEY` (if set, the API and dashboard calls need header `x-admin-key`).
 
 Set `ADMIN_KEY` before exposing this to the internet. Redirects (`/<slug>`) are always public.
+
+## Deploy on Vercel
+
+Vercel has no persistent disk, so use a free Turso database:
+
+1. Create a database, then get its URL and an auth token (`turso db show <name> --url`, `turso db tokens create <name>`)
+2. In the Vercel project settings add env vars `TURSO_URL`, `TURSO_TOKEN` and `ADMIN_KEY`
+3. Redeploy. Tables are created automatically on the first request.
 
 ## API
 
